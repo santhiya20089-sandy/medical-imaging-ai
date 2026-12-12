@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Medical Imaging Assistant</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.9/babel.min.js"></script>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 0; background: #f4f6f8; color: #1a202c; }
+  .wrap { max-width: 720px; margin: 0 auto; padding: 16px; }
+  h1 { font-size: 22px; margin: 8px 0 4px; }
+  .card { background: #fff; border-radius: 12px; padding: 16px; margin: 12px 0; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+  .warn { background: #fff8e1; border-left: 4px solid #f5a623; font-size: 13px; }
+  input[type=text] { width: 100%; padding: 8px; box-sizing: border-box; border: 1px solid #cbd5e0; border-radius: 8px; }
+  button { background: #2b6cb0; color: #fff; border: 0; border-radius: 8px; padding: 12px 16px; font-size: 16px; width: 100%; margin-top: 10px; }
+  button:disabled { background: #a0aec0; }
+  img { max-width: 100%; border-radius: 8px; }
+  .bar { display: flex; align-items: center; margin: 6px 0; font-size: 13px; }
+  .bar span.l { width: 130px; }
+  .bar .track { flex: 1; background: #e2e8f0; height: 10px; border-radius: 5px; overflow: hidden; }
+  .bar .fill { height: 100%; background: #2b6cb0; }
+  .bar .fill.hi { background: #c53030; }
+  .bar span.v { width: 44px; text-align: right; }
+  pre { white-space: pre-wrap; font-family: inherit; font-size: 14px; margin: 0; }
+  .err { color: #c53030; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const { useState } = React;
+
+function App() {
+  const [api, setApi] = useState("");
+  const [file, setFile] = useState(null);
+  const [preview, setPreview] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [result, setResult] = useState(null);
+
+  function onPick(e) {
+    const f = e.target.files[0];
+    setFile(f || null);
+    setResult(null);
+    setError("");
+    const isDicom = f && /\.(dcm|dicom)$/i.test(f.name);
+    setPreview(f && !isDicom ? URL.createObjectURL(f) : null);
+  }
+
+  async function analyze() {
+    if (!file) return;
+    setBusy(true); setError(""); setResult(null);
+    try {
+      const form = new FormData();
+      form.append("file", file);
+      const res = await fetch(api.replace(/\/$/, "") + "/predict", { method: "POST", body: form });
+      if (!res.ok) throw new Error("Server error " + res.status);
+      setResult(await res.json());
+    } catch (e) {
+      setError(e.message || "Request failed");
+    }
+    setBusy(false);
+  }
+
+  const probs = result ? Object.entries(result.probabilities).sort((a, b) => b[1] - a[1]) : [];
+
+  return (
+    <div className="wrap">
+      <h1>Medical Imaging Assistant</h1>
+      <div className="card warn">
+        Research prototype. AI output is a draft and must be reviewed by a qualified radiologist.
+      </div>
+
+      <div className="card">
+        <label>API URL (leave empty if served by the same server)</label>
+        <input type="text" placeholder="http://your-server:8000" value={api} onChange={e => setApi(e.target.value)} />
+        <p><input type="file" accept="image/*,.dcm,.dicom" onChange={onPick} /></p>
+        {preview && <img src={preview} alt="preview" />}
+        <button disabled={!file || busy} onClick={analyze}>{busy ? "Analyzing..." : "Analyze image"}</button>
+        {error && <p className="err">{error}</p>}
+      </div>
+
+      {result && (
+        <>
+          <div className="card">
+            <b>Findings (probability)</b>
+            {probs.map(([name, p]) => (
+              <div className="bar" key={name}>
+                <span className="l">{name.replace("_", " ")}</span>
+                <div className="track"><div className={"fill" + (p >= 0.5 ? " hi" : "")} style={{ width: (p * 100) + "%" }} /></div>
+                <span className="v">{Math.round(p * 100)}%</span>
+              </div>
+            ))}
+          </div>
+          <div className="card">
+            <b>Grad-CAM heatmap: {result.heatmap_label.replace("_", " ")}</b>
+            <p><img src={"data:image/png;base64," + result.heatmap_png_base64} alt="heatmap" /></p>
+          </div>
+          <div className="card">
+            <b>Draft report</b>
+            <p><pre>{result.report}</pre></p>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+</script>
+</body>
+</html>
